@@ -992,7 +992,7 @@ body::before{
               <!-- Mode selector tabs -->
               <div style="display:flex; background:var(--c0); border-radius:10px; padding:4px; margin-bottom:16px; border:1px solid var(--border);">
                 <button type="button" id="sync-mode-server" onclick="setSyncMode('server')" style="flex:1; padding:8px; border:none; background:transparent; color:var(--muted); font-size:11px; font-weight:700; cursor:pointer; text-transform:uppercase; border-radius:7px; transition:all .2s;">Local Server</button>
-                <button type="button" id="sync-mode-github" onclick="setSyncMode('github')" style="flex:1; padding:8px; border:none; background:transparent; color:var(--muted); font-size:11px; font-weight:700; cursor:pointer; text-transform:uppercase; border-radius:7px; transition:all .2s;">GitHub Pages</button>
+                <button type="button" id="sync-mode-github" onclick="setSyncMode('github')" style="flex:1; padding:8px; border:none; background:transparent; color:var(--muted); font-size:11px; font-weight:700; cursor:pointer; text-transform:uppercase; border-radius:7px; transition:all .2s;">Cloud Sync</button>
               </div>
 
               <!-- Common sync indicator -->
@@ -1004,23 +1004,24 @@ body::before{
                 </div>
               </div>
 
-              <!-- GitHub Token Panel (only visible in github mode) -->
+              <!-- Cloud Sync Panel (only visible in Cloud Sync mode) -->
               <div id="github-token-panel" style="display:none; background:rgba(74,144,217,.04); border:1px solid var(--blueborder); border-radius:12px; padding:14px; margin-bottom:16px;">
-                <div style="font-size:10px; font-weight:700; letter-spacing:1px; text-transform:uppercase; color:var(--blue2); margin-bottom:8px;">GitHub Credentials PAT</div>
-                
-                <!-- Unsaved Token input -->
+                <div style="font-size:10px; font-weight:700; letter-spacing:1px; text-transform:uppercase; color:var(--blue2); margin-bottom:8px;">Cloud Sync Credentials</div>
+
+                <!-- Unsaved: Sync Server URL + App Password -->
                 <div id="gh-token-unsaved-ui" style="display:block;">
+                  <input class="add-inp" id="sync-url-input" type="text" placeholder="https://your-worker.workers.dev" autocomplete="off" style="width:100%; margin-bottom:8px; font-size:13px;">
                   <div style="display:flex; gap:8px;">
-                    <input class="add-inp" id="gh-token-input" type="password" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" autocomplete="off" style="flex:1; margin-bottom:0; font-size:13px;">
+                    <input class="add-inp" id="sync-pass-input" type="password" placeholder="App password" autocomplete="off" style="flex:1; margin-bottom:0; font-size:13px;">
                     <button type="button" class="add-sub" onclick="handleSaveToken()" style="flex:0; width:auto; padding:0 16px; font-size:11px; border-radius:8px; margin-bottom:0;">Save</button>
                   </div>
-                  <div style="font-size:9px; color:var(--muted2); margin-top:6px; line-height:1.4;">Enter a fine-grained token with "contents: read & write" access to ebiz1986-commits/SO-QR-Asset-Management-2.1.</div>
+                  <div style="font-size:9px; color:var(--muted2); margin-top:6px; line-height:1.4;">Enter your Sync Server URL (the Cloudflare Worker you deployed) and the shared App Password. Set once per device.</div>
                 </div>
 
-                <!-- Saved Token state UI -->
+                <!-- Saved state UI -->
                 <div id="gh-token-saved-ui" style="display:none; align-items:center; justify-content:space-between;">
                   <span style="font-size:12px; color:var(--green); font-weight:600; display:flex; align-items:center; gap:6px;">
-                    <span>✔</span> Token saved on this device
+                    <span>✔</span> Cloud Sync connected on this device
                   </span>
                   <button type="button" class="rm-btn" onclick="handleClearToken()" style="padding:4px 10px; font-size:10px;">Change</button>
                 </div>
@@ -1505,24 +1506,22 @@ function checkUrlHash() {
   } catch(e) { /* ignore */ }
 }
 
-// ── CLOUD SYNC ───────────────────────────────────────────────────────
-var CLOUD_READ_API='https://api.github.com/repos/ebiz1986-commits/SO-QR-Asset-Management-2.1/contents/so-config.json';
-var CLOUD_READ='https://raw.githubusercontent.com/ebiz1986-commits/SO-QR-Asset-Management-2.1/main/so-config.json';
-var CLOUD_WRITE='https://api.github.com/repos/ebiz1986-commits/SO-QR-Asset-Management-2.1/contents/so-config.json';
+// ── CLOUD SYNC (serverless Worker) ───────────────────────────────────
+// The GitHub token lives ONLY inside the Cloudflare Worker, never in the
+// browser. Each device stores the Worker URL and the shared app password
+// locally (entered once in Admin -> Cloud Sync). Both reads and writes go
+// through the Worker, authenticated by the app password.
+var SYNC_URL_KEY='so_sync_url';
+var APP_PASS_KEY='so_app_password';
+function syncUrl(){ return (getLocal(SYNC_URL_KEY)||'').trim().replace(/\/+$/,''); }
+function appPass(){ return getLocal(APP_PASS_KEY)||''; }
+function syncConfigured(){ return !!(syncUrl() && appPass()); }
+function saveSyncCreds(url, pass){ setLocal(SYNC_URL_KEY,(url||'').trim()); setLocal(APP_PASS_KEY, pass||''); }
+function clearSyncCreds(){ removeLocal(SYNC_URL_KEY); removeLocal(APP_PASS_KEY); }
+// Back-compat shim: older call sites use ghTok() as a "sync ready?" check.
+function ghTok(){ return syncConfigured() ? appPass() : ''; }
 var SCANS_READ_API='https://api.github.com/repos/ebiz1986-commits/SO-QR-Asset-Management-2.1/contents/so-scans.json';
 var SCANS_WRITE='https://api.github.com/repos/ebiz1986-commits/SO-QR-Asset-Management-2.1/contents/so-scans.json';
-var GH_TOKEN_KEY='so_gh_token';
-var ghToken='';
-function ghTok(){if(!ghToken)ghToken=GH_FIXED_TOKEN||getLocal(GH_TOKEN_KEY)||'';return ghToken;}
-function saveGhToken(tok) {
-  var clean = (tok || '').trim();
-  setLocal(GH_TOKEN_KEY, clean);
-  ghToken = clean;
-}
-function clearGhToken() {
-  removeLocal(GH_TOKEN_KEY);
-  ghToken = '';
-}
 
 // All users: reads config on login - no token needed
 function showSyncBar(state, msg, autohide) {
@@ -1601,6 +1600,9 @@ function getAuthHeader(tok) {
 function formatSyncError(err) {
   var msg = err.message || String(err);
   if (msg === 'Failed to fetch' || msg.indexOf('NetworkError') !== -1 || msg.indexOf('fetch') !== -1 || msg.indexOf('CORS') !== -1) {
+    if (getLocal('so_sync_mode') === 'github') {
+      return 'Could not reach the Sync Server. Check that the Sync Server URL is correct (your deployed Worker), that the Worker is deployed, and that this device is online, then try again.';
+    }
     if (window.location.protocol === 'file:') {
       return 'Network Connection Error. You are opening this page directly as a file. Please start the local server by running "npm run dev" in your terminal and open http://localhost:3000 in your browser to enable database syncing.';
     }
@@ -1629,38 +1631,25 @@ function pushConfigToGitHub(isSilent) {
   };
 
   var syncMode = getLocal('so_sync_mode');
-  if (syncMode === 'github' && ghTok()) {
-    // GitHub API Mode
-    fetch(CLOUD_READ_API, {
-      headers: {
-        'Authorization': 'Bearer ' + ghTok(),
-        'Accept': 'application/vnd.github.v3+json'
+  if (syncMode === 'github') {
+    // Cloud Sync Mode — serverless Cloudflare Worker (no GitHub token in browser)
+    if (!syncConfigured()) {
+      if (!isSilent) {
+        showSyncBar('err', 'Setup Required');
+        setErrBox('Cloud Sync is not set up on this device. Open the Cloud Sync panel and enter your Sync Server URL and App Password.');
+      } else {
+        showSyncBar('err', 'Sync not set up', 2000);
       }
+      return;
+    }
+    fetch(syncUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-App-Password': appPass() },
+      body: JSON.stringify(cfg)
     })
     .then(function(res) {
-      if (res.status === 404) return { sha: null }; // File doesn't exist yet
-      if (!res.ok) throw new Error('Failed to read config from GitHub (Status ' + res.status + ')');
-      return res.json();
-    })
-    .then(function(data) {
-      var bodyPayload = {
-        message: 'Auto-sync config state',
-        content: btoa(unescape(encodeURIComponent(JSON.stringify(cfg))))
-      };
-      if (data.sha) bodyPayload.sha = data.sha;
-
-      return fetch(CLOUD_WRITE, {
-        method: 'PUT',
-        headers: {
-          'Authorization': 'Bearer ' + ghTok(),
-          'Content-Type': 'application/json',
-          'Accept': 'application/vnd.github.v3+json'
-        },
-        body: JSON.stringify(bodyPayload)
-      });
-    })
-    .then(function(res) {
-      if (!res.ok) throw new Error('GitHub returned status ' + res.status);
+      if (res.status === 401) throw new Error('Unauthorized — the App Password is wrong for this Sync Server.');
+      if (!res.ok) throw new Error('Sync server returned status ' + res.status);
       return res.json();
     })
     .then(function() {
@@ -1670,7 +1659,7 @@ function pushConfigToGitHub(isSilent) {
       var ss = document.getElementById('sync-scans-count'); if(ss) ss.textContent = cfg.sites.length + ' sites';
     })
     .catch(function(err) {
-      console.error('GitHub silent push failed:', err);
+      console.error('Cloud sync push failed:', err);
       if (!isSilent) {
         showSyncBar('err', 'Sync Failed');
         setErrBox(formatSyncError(err));
@@ -1716,32 +1705,27 @@ function autoLoadConfig(isSilent){
 
   var syncMode = getLocal('so_sync_mode');
   if (syncMode === 'github') {
-    if (!ghTok()) {
-      showSyncBar('err', 'Token Required');
-      if (lss) { lss.style.color='var(--gold)'; lss.textContent='⚠️ Token Required'; }
+    if (!syncConfigured()) {
+      showSyncBar('err', 'Setup Required');
+      if (lss) { lss.style.color='var(--gold)'; lss.textContent='⚠️ Sync not set up'; }
       var st = document.getElementById('gh-sync-status');
-      if (st) st.textContent = 'Offline — Setup GitHub PAT in Admin tab';
-      setErrBox('Please go to the Admin tab and enter your GitHub Personal Access Token (PAT) to enable serverless Cloud Sync.');
+      if (st) st.textContent = 'Offline — set Sync Server URL + App Password in Admin tab';
+      setErrBox('Cloud Sync is not set up on this device. Open the Cloud Sync panel in the Admin tab and enter your Sync Server URL and App Password.');
       return;
     }
 
-    // GitHub API Sync Mode
-    fetch(CLOUD_READ_API, {
-      headers: {
-        'Authorization': 'Bearer ' + ghTok(),
-        'Accept': 'application/vnd.github.v3+json'
-      }
+    // Cloud Sync Mode — serverless Cloudflare Worker
+    fetch(syncUrl(), {
+      headers: { 'X-App-Password': appPass() }
     })
     .then(function(res) {
-      if (res.status === 404) return null; // File doesn't exist yet
-      if (!res.ok) throw new Error('Failed to read config from GitHub (Status ' + res.status + ')');
+      if (res.status === 401) throw new Error('Unauthorized — the App Password is wrong for this Sync Server.');
+      if (!res.ok) throw new Error('Sync server returned status ' + res.status);
       return res.json();
     })
-    .then(function(data) {
-      if (!data || !data.content) return null;
-      var rawString = decodeURIComponent(escape(atob(data.content.replace(/\s/g, ''))));
-      var cfg = JSON.parse(rawString);
-      
+    .then(function(cfg) {
+      if (!cfg) return null;
+
       // Apply Users Sync
       if (cfg && Array.isArray(cfg.users)) {
         var admins = users.filter(function(u){ return u.isAdmin; });
@@ -1888,11 +1872,11 @@ window.setSyncMode = function(mode) {
     }
     
     if (tokPanel) tokPanel.style.display = 'block';
-    if (modeDesc) modeDesc.innerHTML = '<strong style="color:var(--text)">GitHub Cloud Sync Active:</strong> Serverless architecture enabled. Syncs directly to your GitHub repository using secure personal tokens.';
-    if (pushTxt) pushTxt.textContent = 'Push State to Serverless Cloud';
-    if (pullTxt) pullTxt.textContent = 'Pull State from Serverless Cloud';
-    if (ghTitle) ghTitle.textContent = 'GitHub Sync Active';
-    if (ghStatus) ghStatus.textContent = 'Connected via GitHub REST API';
+    if (modeDesc) modeDesc.innerHTML = '<strong style="color:var(--text)">Cloud Sync Active:</strong> Shares users &amp; sites across every device through your serverless Worker. The access token stays on the server, never in this browser.';
+    if (pushTxt) pushTxt.textContent = 'Push State to Cloud';
+    if (pullTxt) pullTxt.textContent = 'Pull State from Cloud';
+    if (ghTitle) ghTitle.textContent = 'Cloud Sync Active';
+    if (ghStatus) ghStatus.textContent = 'Connected via serverless Worker';
     
     updateTokenUI();
   } else {
@@ -1917,29 +1901,37 @@ window.setSyncMode = function(mode) {
 window.updateTokenUI = function() {
   var savedUi = document.getElementById('gh-token-saved-ui');
   var unsavedUi = document.getElementById('gh-token-unsaved-ui');
-  if (ghTok()) {
+  var urlInp = document.getElementById('sync-url-input');
+  if (syncConfigured()) {
     if (savedUi) savedUi.style.display = 'flex';
     if (unsavedUi) unsavedUi.style.display = 'none';
   } else {
     if (savedUi) savedUi.style.display = 'none';
     if (unsavedUi) unsavedUi.style.display = 'block';
+    // Pre-fill the URL if we have it saved but not the password, so a
+    // partially-set-up device is easy to finish.
+    if (urlInp && !urlInp.value && syncUrl()) urlInp.value = syncUrl();
   }
 };
 
 window.handleSaveToken = function() {
-  var inp = document.getElementById('gh-token-input');
-  var tok = inp ? inp.value.trim() : '';
-  if (!tok) { alert('Please enter a valid GitHub token.'); return; }
-  saveGhToken(tok);
-  if (inp) inp.value = '';
+  var urlInp = document.getElementById('sync-url-input');
+  var passInp = document.getElementById('sync-pass-input');
+  var url = urlInp ? urlInp.value.trim() : '';
+  var pass = passInp ? passInp.value : '';
+  if (!url) { alert('Please enter the Sync Server URL (your Worker address).'); return; }
+  if (!/^https:\/\//i.test(url)) { alert('The Sync Server URL must start with https://'); return; }
+  if (!pass) { alert('Please enter the App Password.'); return; }
+  saveSyncCreds(url, pass);
+  if (passInp) passInp.value = '';
   updateTokenUI();
   setSyncMode('github');
   autoLoadConfig();
 };
 
 window.handleClearToken = function() {
-  if (!confirm('Are you sure you want to remove the GitHub token from this device?')) return;
-  clearGhToken();
+  if (!confirm('Remove the Cloud Sync settings (URL and App Password) from this device?')) return;
+  clearSyncCreds();
   updateTokenUI();
   setSyncMode('server');
 };
@@ -1959,7 +1951,7 @@ window.initSync = function() {
   setInterval(function() {
     if (document.hidden) return; // Only sync when the user is actively viewing the tab to conserve bandwidth/battery
     var activeMode = getLocal('so_sync_mode');
-    if (activeMode === 'github' && !ghTok()) return; // GitHub mode active but no token entered yet
+    if (activeMode === 'github' && !syncConfigured()) return; // Cloud mode active but not set up on this device yet
     autoLoadConfig(true); // Perform a silent auto-pull and merge of state
   }, 30000);
 };

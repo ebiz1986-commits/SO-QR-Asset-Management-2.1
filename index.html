@@ -1720,6 +1720,7 @@ function autoLoadConfig(isSilent){
     })
     .then(function(res) {
       if (res.status === 401) throw new Error('Unauthorized — the App Password is wrong for this Sync Server.');
+      if (res.status === 404) return null; // nothing stored in the cloud yet — keep local data untouched
       if (!res.ok) throw new Error('Sync server returned status ' + res.status);
       return res.json();
     })

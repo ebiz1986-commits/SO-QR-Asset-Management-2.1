@@ -52,7 +52,12 @@ export default {
     // Read
     if (request.method === 'GET') {
       const stored = await env.SO_KV.get(KV_KEY);
-      return new Response(stored || JSON.stringify(EMPTY), {
+      // Signal "nothing stored yet" with 404 so the app keeps its local data
+      // on first use instead of overwriting it with an empty list.
+      if (stored === null) {
+        return json({ error: 'No data stored yet.', empty: true }, 404);
+      }
+      return new Response(stored, {
         status: 200,
         headers: { ...cors, 'Content-Type': 'application/json' },
       });
